@@ -1,4 +1,5 @@
-<img width="1024" height="995" alt="image" src="https://github.com/user-attachments/assets/0860cc3b-4646-4325-b520-596844392443" />
+<img width="896" height="565" alt="image" src="https://github.com/user-attachments/assets/bd367d74-bc0f-49b4-8eb0-0a4565a347cd" />
+
 # TalkingCap-xenon
 
 **The Legend of Zelda: The Minish Cap — Xbox 360 Port**
