@@ -1,0 +1,53 @@
+
+# ==========================================
+# TalkingCap-xenon - Git Ignore
+# ==========================================
+
+# Generated recompilation code
+/gen/
+
+# Xbox 360 build outputs
+/x360/build/
+/build/
+
+# Compiled binaries
+*.xex
+*.elf
+*.o
+*.obj
+*.d
+*.map
+
+# Debug and profiling outputs
+*.pdb
+*.ilk
+*.prof
+*.gcda
+*.gcno
+
+# Local ROM files
+*.gba
+*.gbc
+*.gb
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
+*.old
+*~
+
+# Editor and IDE files
+.vscode/
+.idea/
+*.suo
+*.user
+*.code-workspace
+
+# Operating system files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Logs
+*.log
