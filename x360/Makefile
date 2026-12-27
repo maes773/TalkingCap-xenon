@@ -14,7 +14,7 @@ CFLAGS := -mcpu=cell -fno-pic -std=gnu17 -O2 -fwrapv -fno-strict-aliasing -Wall 
 LDFLAGS := -static -nostdlib -T $(XSDK)/src/xsdk.ld
 LIBS := -Wl,--start-group $(V4X)/build/libvulkan4xenon.a -lstdc++ $(XSDK)/build/libxsdk.a -lc -lm -lgcc -Wl,--end-group
 
-OBJS := $(addprefix $(B)/,$(REC_SOURCES:.c=.o) system.o bios.o ppu.o apu.o xbox.o achieve.o camera.o story.o speedup.o main.o quad.o menu.o menu_video.o spa_data.o)
+OBJS := $(addprefix $(B)/,$(REC_SOURCES:.c=.o) system.o bios.o ppu.o apu.o xbox.o achieve.o camera.o story.o speedup.o autosave.o main.o quad.o menu.o menu_video.o spa_data.o)
 TITLE_ID ?= 544D4331
 
 all: $(B)/tmc.xex

@@ -64,6 +64,7 @@ void menu_tick(void);
 /* Para cada capa: 0 = no visible, 1 = visible y sin cambios, 2 = visible y out cambio (hay que subirla). */
 int menu_layer_render(int layer, uint32_t *out, const uint32_t *game, int scale);
 int menu_wide(void);
+void menu_autosave(int *mode, int *icon);     /* ajustes de autoguardado */
 /* Tamano de la textura y posicion en pantalla (en pixeles de 1280x720). */
 void menu_layer_geometry(int layer, int *w, int *h, int *x, int *y);
 

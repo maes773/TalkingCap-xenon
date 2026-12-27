@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include "achieve.h"
 #include "speedup.h"
+#include "autosave.h"
 #include <string.h>
 #include "gba.h"
 
@@ -47,6 +48,7 @@ int main(int argc, char **argv)
         struct timespec t0, t1; clock_gettime(CLOCK_MONOTONIC, &t0);
         gba_run_frame();
         clock_gettime(CLOCK_MONOTONIC, &t1);
+        if (getenv("AUTOSAVE")) { g_autosave_frames = atoi(getenv("AUTOSAVE")); if (autosave_tick()) printf("autoguardado en el cuadro %d\n", i + 1); }
         if (getenv("FAST")) { static int n, t; t++; n += speedup_active(); if (t == frames) printf("rapidos %d de %d\n", n, t); }
         if (getenv("SUBS")) printf("S %d %u %u %u\n", i + 1, (unsigned)rd8(0x03001002), (unsigned)rd8(0x03001004), (unsigned)rd8(0x03000fd0));
         if (getenv("TIME")) printf("T %d %.3f\n", i + 1, (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6);

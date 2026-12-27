@@ -34,3 +34,11 @@ diálogos y salta cinemáticas (`core/story.c`). Compilar en Linux/WSL: `bash co
 
 ## Cambios v5: cargas rápidas
 `core/speedup.c`: durante los cambios de sala/zona y los fundidos (no en escenas ni menús, ni en los créditos) el bucle principal emula sin dibujar ni sonar, con un tope de 14 ms por imagen mostrada. El estado del juego no cambia; solo se pasa antes por el tiempo muerto.
+
+## Cambios v6
+- Autoguardado (`core/autosave.c`): llama a la rutina de guardado del juego cuando es seguro; icono de la gorra de Ezlo en una esquina.
+- Audio: graves, agudos, eco, amplitud estéreo, limitador, sonido y volumen de logros (todo en `x360/menu.c`, `menu_volume`).
+- Logros con estilo Minish Cap (`draw_toast`).
+- Corregido: el modo Panorámico no se activaba (usaba el tamaño en vez del aspecto) y fuera de Panorámico la imagen salía comprimida.
+- Corregido: tamaños de imagen mayores que la salida de 1280x720 recortaban la imagen; se quitaron.
+- Menú con desplazamiento cuando hay más de 10 opciones en una pestaña.

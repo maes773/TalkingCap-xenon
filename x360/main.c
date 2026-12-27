@@ -19,7 +19,8 @@
 
 #include "achieve.h"
 #include "gba.h"
-#include "camera.h"      /* [CAMARA] */
+#include "camera.h"
+#include "autosave.h"    /* [AUTOGUARDADO] */      /* [CAMARA] */
 #include "story.h"
 #include "menu.h"        /* [MENU] */
 #include "menu_video.h"  /* [MENU] */
@@ -274,6 +275,7 @@ static void video_present(int sw, int sh, int scale_mode, int linear)
     memcpy(shown, fb, sizeof shown);
     menu_picture(shown, GBA_WW * GBA_SH);
     story_draw(shown);
+    autosave_draw(shown);                             /* [AUTOGUARDADO] */
     /* bytes B, G, R, A en memoria; la CPU es big-endian */
     for (int i = 0; i < GBA_WW * GBA_SH; i++) staging_map[i] = __builtin_bswap32(shown[i] | 0xFF000000u);
 
@@ -293,7 +295,8 @@ static void video_present(int sw, int sh, int scale_mode, int linear)
     texture_ready = true;
 
     /* rect en NDC: la textura 284x160 se estira para llenar sw x sh pixeles de pantalla */
-    const float w = (float)sw / SCREEN_W, h = (float)sh / SCREEN_H;
+    /* [WIDE] fuera del panoramico la textura lleva 22 px negros a cada lado: se ensancha para que los 240 del centro midan sw */
+    const float w = (float)sw / SCREEN_W * (menu_wide() ? 1.0f : (float)GBA_WW / GBA_W), h = (float)sh / SCREEN_H;
     const float rect[4] = { -w, -h, w, h };
     menu_video_upload(cmd, (const uint32_t *)gba_framebuffer(), scale_mode);  /* [MENU] */
     const VkClearValue black = { .color = { .float32 = { 0, 0, 0, 1 } } };
@@ -575,7 +578,7 @@ int main(void)
             if (fill > 3200) run = 0;
             else if (fill < 1200) run = 2;
         }
-        g_wide = scale_mode == 3;          /* [WIDE] */
+        g_wide = menu_wide();               /* [WIDE] corregido: antes usaba el tamano, no el aspecto */
         if (menu_is_open()) run = 0;       /* [MENU] juego en pausa */
         if (menu_wants_quit()) {           /* [MENU] */
             if (save_pending) save_write();
@@ -603,6 +606,8 @@ int main(void)
             camera_update(rx, ry, story_camera_allowed());              /* [CAMARA] */
             gba_set_keys(story_keys(keys));                             /* [HISTORIA] */
             gba_run_frame();
+            menu_autosave(&g_autosave_mode, &g_autosave_icon);
+            autosave_tick();                                            /* [AUTOGUARDADO] */
             const int n = gba_audio(audio);
             menu_volume(audio, n);  /* [MENU] */
             if (sound) ring_push(audio, n);

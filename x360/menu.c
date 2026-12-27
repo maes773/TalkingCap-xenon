@@ -12,7 +12,7 @@ enum { P_UP = 1, P_DOWN = 2, P_LEFT = 4, P_RIGHT = 8, P_LS = 0x40,
     P_LB = 0x100, P_RB = 0x200, P_A = 0x1000, P_B = 0x2000, P_X = 0x4000, P_Y = 0x8000 };
 
 enum { O_ASPECT, O_SCALE, O_FILTER, O_BRIGHT, O_COLOR, O_FX, O_FXPOW, O_CRT_TH, O_CRT_STR, O_GHOST,
-    O_VOLUME, O_MONO, O_BMAP, O_TRIGGERS, O_DEADZONE, O_CAM, O_RANGE, O_INVERT, O_SKIP, O_TEXT,
+    O_VOLUME, O_MONO, O_ACHSND, O_ACHVOL, O_BASS, O_TREBLE, O_REVERB, O_WIDTH, O_LIMIT, O_BMAP, O_TRIGGERS, O_DEADZONE, O_CAM, O_RANGE, O_INVERT, O_SKIP, O_TEXT, O_AUTOSAVE, O_SAVEICON,
     O_PERF, O_DEV, O_RESUME, O_QUIT, O_COUNT };
 enum { T_VIDEO, T_AUDIO, T_CONTROLS, T_GAME, T_ACH, T_SYSTEM, TABS };
 
@@ -33,23 +33,14 @@ static const char *const aspect_names[4] = {
 };
 
 static const char *const scale_names[4][12] = {
-    { "480x320", "720x480", "960x640", "1440x960", NULL },          /* 3:2 */
-    { "640x480", "800x600", "960x720", "1280x960", NULL },          /* 4:3 */
-    { "1280x720", "1920x1080", "2560x1440", NULL },                 /* 16:9 */
+    { "480x320", "720x480", "960x640", "1080x720", NULL },          /* 3:2 */
+    { "640x480", "800x600", "960x720", NULL },                      /* 4:3 */
+    { "960x540", "1280x720", NULL },                                /* 16:9 */
     { "Pantalla completa", NULL },                                   /* Panorámico */
 };
-static const int scale_w[4][11] = {
-    { 480, 720, 960, 1440 },
-    { 640, 800, 960, 1280 },
-    { 1280, 1920, 2560 },
-    { 1280 },          /* ancho del BUFFER 284 a pantalla completa */
-};
-static const int scale_h[4][11] = {
-    { 320, 480, 640, 960 },
-    { 480, 600, 720, 960 },
-    { 720, 1080, 1440 },
-    { 720 },
-};
+/* todos caben en la salida de 1280x720; mas grande recortaria la imagen */
+static const int scale_w[4][11] = { { 480, 720, 960, 1080 }, { 640, 800, 960 }, { 960, 1280 }, { 1280 } };
+static const int scale_h[4][11] = { { 320, 480, 640, 720 }, { 480, 600, 720 }, { 540, 720 }, { 720 } };
 
 static const Option options[O_COUNT] = {
     [O_ASPECT] = { "Relación de aspecto", "aspecto", 4,
@@ -90,6 +81,20 @@ static const Option options[O_COUNT] = {
         { "Volumen general del juego.", "", "" } },
     [O_MONO] = { "Salida de sonido", "mono", 2, { "Estéreo", "Mono" },
         { "Mono mezcla ambos canales.", "" } },
+    [O_ACHSND] = { "Sonido de logros", "logro_sonido", 2, { "Sí", "No" },
+        { "Suena una fanfarria corta al", "desbloquear un logro." } },
+    [O_ACHVOL] = { "Volumen de logros", "logro_volumen", 5, { "20 %", "40 %", "60 %", "80 %", "100 %" },
+        { "Qué tan fuerte suena la fanfarria.", "Depende también del volumen general." } },
+    [O_BASS] = { "Graves", "graves", 3, { "Normal", "Reforzados", "Muy reforzados" },
+        { "Refuerza los sonidos bajos.", "Conviene activar el limitador." } },
+    [O_TREBLE] = { "Agudos", "agudos", 3, { "Normal", "Suaves", "Brillantes" },
+        { "Suaves apaga el sonido metálico", "de la GBA; Brillantes lo realza." } },
+    [O_REVERB] = { "Ambiente (eco)", "eco", 3, { "No", "Sala", "Cueva" },
+        { "Añade un eco ligero a todo el sonido.", "Cueva es más largo y más marcado." } },
+    [O_WIDTH] = { "Amplitud estéreo", "amplitud", 3, { "Normal", "Estrecha", "Amplia" },
+        { "Estrecha junta los canales;", "Amplia los separa más." } },
+    [O_LIMIT] = { "Limitador de volumen", "limitador", 2, { "No", "Sí" },
+        { "Evita que el sonido se corte o", "distorsione cuando hay mucho volumen." } },
     [O_BMAP] = { "Botón B del juego", "boton_b", 3, { "B y X", "Solo B", "Solo X" },
         { "Qué botones del mando hacen de B.", "", "" } },
     [O_TRIGGERS] = { "Gatillos LT / RT", "gatillos", 2, { "Como L / R", "Sin función" },
@@ -105,6 +110,10 @@ static const Option options[O_COUNT] = {
         { "Start muestra el aviso y", "al pulsarlo otra vez salta." } },
     [O_TEXT] = { "Texto rápido con Start", "texto", 2, { "Sí", "No" },
         { "Mantén Start en un diálogo.", "" } },
+    [O_AUTOSAVE] = { "Autoguardado", "autoguardado", 5, { "No", "Cada 2 min", "Cada 5 min", "Cada 10 min", "Al cambiar de zona" },
+        { "Guarda solo cuando es seguro: sin", "diálogos ni escenas, y como mucho", "una vez cada 30 segundos." } },
+    [O_SAVEICON] = { "Icono de guardado", "icono_guardado", 5, { "Abajo izquierda", "Abajo derecha", "Arriba izquierda", "Arriba derecha", "Oculto" },
+        { "Muestra la gorra de Ezlo en una", "esquina mientras se guarda." } },
     [O_PERF] = { "Rendimiento en pantalla", "rendimiento", 3, { "Oculto", "FPS", "FPS + RAM + CPU" },
         { "FPS: cuadros por segundo.", "FPS + RAM + CPU añade la memoria",
           "y la carga de emulación." } },
@@ -121,7 +130,7 @@ static const Option options[O_COUNT] = {
 
 static int value[O_COUNT] = {
     [O_VOLUME] = 10, [O_DEADZONE] = 1, [O_BRIGHT] = 2, [O_RANGE] = 1,
-    [O_FXPOW] = 9, [O_CRT_TH] = 1, [O_CRT_STR] = 9,
+    [O_FXPOW] = 9, [O_CRT_TH] = 1, [O_CRT_STR] = 9, [O_ACHVOL] = 3,
 };
 static const char *path;
 static bool open, changed, swallow, quit, confirm_quit;
@@ -361,13 +370,85 @@ bool menu_pad(uint16_t *buttons, int16_t *lx, int16_t *ly, uint8_t *lt, uint8_t 
     return false;
 }
 
+/* ---------------------------------------------------------------- audio */
+enum { REV_N = 6000 };
+static float lp_bass[2], lp_tre[2], lp_hi[2], rev_buf[2][REV_N];
+static int rev_pos, jingle_t = -1;
+
+/* fanfarria corta de logro: arpegio ascendente con timbre de campanilla (se sintetiza, no es una grabacion) */
+static const struct { float hz; int start, len; } jingle_notes[] = {
+    { 659.25f, 0, 9600 }, { 783.99f, 4800, 9600 }, { 1046.50f, 9600, 12000 }, { 1318.51f, 14400, 33600 },
+};
+#define JINGLE_LEN 48000
+
+static float bell(float hz, int t, int len)
+{
+    float x = (float)t * hz / 48000.0f;
+    x -= (int)x;
+    float env = 1.0f - (float)t / len;
+    env = env * env;
+    const float a = t < 120 ? t / 120.0f : 1.0f;                       /* ataque corto, sin clic */
+    #define SINE(ph) ((ph) < 0.5f ? 16.0f * (ph) * (0.5f - (ph)) : -16.0f * ((ph) - 0.5f) * (1.0f - (ph)))
+    float x2 = x * 2.0f; x2 -= (int)x2;
+    float x3 = x * 3.0f; x3 -= (int)x3;
+    return (SINE(x) + 0.4f * SINE(x2) + 0.15f * SINE(x3)) * env * a;
+    #undef SINE
+}
+
 void menu_volume(int16_t *s, int samples)
 {
-    if (value[O_MONO])
-        for (int i = 0; i < samples * 2; i += 2) s[i] = s[i + 1] = (int16_t)((s[i] + s[i + 1]) / 2);
-    if (value[O_VOLUME] == 10) return;
-    for (int i = 0; i < samples * 2; i++) s[i] = (int16_t)(s[i] * value[O_VOLUME] / 10);
+    const int mono = value[O_MONO], bass = value[O_BASS], tre = value[O_TREBLE], rv = value[O_REVERB];
+    const int wd = value[O_WIDTH], lim = value[O_LIMIT], vol = value[O_VOLUME];
+    const bool dsp = mono || bass || tre || rv || wd || lim;
+    if (dsp || vol != 10) {
+        const float gain = vol / 10.0f;
+        const float wet = rv == 1 ? 0.22f : 0.34f, fb = rv == 1 ? 0.30f : 0.52f;
+        const int d1 = rv == 1 ? 2200 : 3300, d2 = rv == 1 ? 3700 : 5900;
+        for (int i = 0; i < samples; i++) {
+            float c[2] = { s[2 * i], s[2 * i + 1] };
+            if (mono) c[0] = c[1] = (c[0] + c[1]) * 0.5f;
+            if (wd) {
+                const float m = (c[0] + c[1]) * 0.5f, sd = (c[0] - c[1]) * 0.5f * (wd == 1 ? 0.45f : 1.7f);
+                c[0] = m + sd; c[1] = m - sd;
+            }
+            for (int k = 0; k < 2; k++) {
+                float x = c[k];
+                if (bass) { lp_bass[k] += 0.02f * (x - lp_bass[k]); x += lp_bass[k] * (bass == 1 ? 0.6f : 1.2f); }
+                if (tre == 1) { lp_tre[k] += 0.40f * (x - lp_tre[k]); x = lp_tre[k]; }
+                if (tre == 2) { lp_hi[k] += 0.25f * (x - lp_hi[k]); x += 0.6f * (x - lp_hi[k]); }
+                if (rv) {
+                    const float e1 = rev_buf[k][(rev_pos + REV_N - d1) % REV_N], e2 = rev_buf[k][(rev_pos + REV_N - d2) % REV_N];
+                    rev_buf[k][rev_pos] = x + fb * e2;
+                    x += wet * (e1 + e2);
+                }
+                if (lim) {                                           /* limitador suave */
+                    const float ax = x < 0 ? -x : x;
+                    if (ax > 22000.0f) { const float y = 22000.0f + (ax - 22000.0f) * 0.25f; x = x < 0 ? -y : y; }
+                }
+                x *= gain;
+                s[2 * i + k] = (int16_t)(x > 32767.0f ? 32767 : x < -32768.0f ? -32768 : x);
+            }
+            if (rv && ++rev_pos >= REV_N) rev_pos = 0;
+        }
+    }
+    if (jingle_t >= 0) {                                              /* sonido de logro, por encima de todo */
+        const float amp = 9000.0f * (value[O_ACHVOL] + 1) / 5.0f * (vol / 10.0f);
+        for (int i = 0; i < samples && jingle_t < JINGLE_LEN; i++, jingle_t++) {
+            float v = 0;
+            for (unsigned n = 0; n < sizeof jingle_notes / sizeof *jingle_notes; n++) {
+                const int t = jingle_t - jingle_notes[n].start;
+                if (t >= 0 && t < jingle_notes[n].len) v += bell(jingle_notes[n].hz, t, jingle_notes[n].len);
+            }
+            for (int k = 0; k < 2; k++) {
+                const int m = s[2 * i + k] + (int)(v * amp * 0.5f);
+                s[2 * i + k] = (int16_t)(m > 32767 ? 32767 : m < -32768 ? -32768 : m);
+            }
+        }
+        if (jingle_t >= JINGLE_LEN) jingle_t = -1;
+    }
 }
+
+void menu_autosave(int *mode, int *icon) { *mode = value[O_AUTOSAVE]; *icon = value[O_SAVEICON]; }
 
 /* ---------------------------------------------------------------- ajustes para el juego */
 void menu_camera(int *rx, int *ry, int *range)
@@ -686,6 +767,7 @@ static void toast_show(int a)
 
 void menu_toast(int a)
 {
+    if (!value[O_ACHSND]) jingle_t = 0;
     if (toast_ach < 0) toast_show(a);
     else if (toast_queued < 16) toast_queue[toast_queued++] = a;
 }
@@ -898,9 +980,18 @@ static void draw_menu(const uint32_t *game, int scale)
         draw_achievements(X, Y, BAR, LEFT);
     } else {
         const int first = tab_first[tab], n = tab_first[tab + 1] - first;
-        for (int i = 0; i < n; i++) {
+        static int opt_top;
+        enum { VISIBLE = 10 };
+        if (row < opt_top) opt_top = row;
+        if (row >= opt_top + VISIBLE) opt_top = row - VISIBLE + 1;
+        if (n <= VISIBLE) opt_top = 0;
+        for (int k = 0; k < 6; k++) {                               /* flechas de desplazamiento */
+            if (opt_top > 0) rect(X + LEFT - 30 - k, Y + BAR + 8 + k, 2 * k + 1, 1, BORDER, 255);
+            if (opt_top + VISIBLE < n) rect(X + LEFT - 30 - k, Y + H - 66 - k, 2 * k + 1, 1, BORDER, 255);
+        }
+        for (int i = opt_top; i < n && i < opt_top + VISIBLE; i++) {
             const Option *o = &options[first + i];
-            const int y = Y + BAR + 20 + i * 44;
+            const int y = Y + BAR + 20 + (i - opt_top) * 44;
             if (i == row) {
                 rect(X + 16, y, LEFT - 32, 38, 0x8CC63F, 90);
                 gem(X + 26, y + 19, 11);
@@ -995,18 +1086,31 @@ static void draw_dev(void)
     draw_graph(14, y, cw - 28, ch - y - 14);
 }
 
+static void sparkle(int x, int y, int r, uint32_t c)
+{
+    rect(x - r, y, 2 * r + 1, 2, c, 255);
+    rect(x, y - r, 2, 2 * r + 1, c, 255);
+}
+
 static void draw_toast(void)
 {
     char line[96];
     frame_box(0, 0, cw, ch);
     const AchInfo *a = ach_info(toast_ach);
-    rect(16, 20, 56, 56, ACCENT, 255);
-    rect(20, 24, 48, 48, PANEL, 255);
-    snprintf(line, sizeof line, "%d", a->points);
-    text(44 - text(0, 0, line, false, 0, false) / 2, 33, line, false, ACCENT, true);
-    text(92, 10, "Logro desbloqueado", false, GOOD, true);
-    text(92, 42, a->title, false, TEXT, true);
-    text(92, 68, a->desc, false, BORDER, true);
+    rect(8, 8, cw - 16, 30, 0x2E7D32, 255);                        /* banda verde de Ezlo */
+    for (int i = 0; i < cw - 32; i += 24) rect(16 + i, 32, 12, 3, 0x58B14A, 255);
+    text(96, 10, "¡Logro desbloqueado!", false, 0xFFF6D0, true);
+    snprintf(line, sizeof line, "%d pts", a->points);
+    text(cw - 20 - text(0, 0, line, false, 0, false), 10, line, false, 0xFFD850, true);
+    pixel_box(16, 44, 64, 52, 0xE0B040);                           /* medallón dorado con una rupia */
+    pixel_box(20, 48, 56, 44, 0x4A3010);
+    gem(48, 70, 17);
+    sparkle(26, 56, 4, 0xFFF6D0);
+    sparkle(70, 84, 3, 0xFFF6D0);
+    text(96, 44, a->title, false, TEXT, true);
+    text(96, 72, a->desc, false, BORDER, true);
+    sparkle(cw - 30, 60, 5, 0xE0B040);
+    sparkle(cw - 54, 82, 3, 0xE0B040);
 }
 
 void menu_layer_geometry(int layer, int *w, int *h, int *x, int *y)
