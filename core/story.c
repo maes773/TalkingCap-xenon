@@ -18,6 +18,7 @@ enum { PROMPT_NONE, PROMPT_SKIP, PROMPT_NO };
 
 static int cine_count, idle_count, skipping, skip_frames, prompt, prompt_time, tick;
 static u16 before;
+int g_story_skip = 1, g_story_text = 1;
 
 static int task(void) { return g_iwram[0x1002]; }
 static int substate(void) { return g_iwram[0x1004]; }
@@ -60,14 +61,14 @@ u16 story_keys(u16 keys)
     }
     if (!cine && prompt == PROMPT_SKIP) prompt = PROMPT_NONE;
 
-    if (cine && (pressed & KEY_START)) {
+    if (g_story_skip && cine && (pressed & KEY_START)) {
         if (prompt == PROMPT_SKIP && skippable()) { skipping = 1; skip_frames = 0; prompt = PROMPT_NONE; return 0; }
         show(skippable() ? PROMPT_SKIP : PROMPT_NO);
     }
 
     /* en una pregunta Start conserva su funcion original (confirmar) */
     if (choices() > 0) return keys;
-    if (message() && (keys & KEY_START)) {
+    if (g_story_text && message() && (keys & KEY_START)) {
         keys &= ~(KEY_START | KEY_B);
         if (tick % 10) keys |= KEY_B;      /* mantenido = texto rapido; al volver a pulsar = avanzar */
     } else if (cine) {

@@ -30,6 +30,7 @@ fi
 echo "== 2/5 compilador de Xbox 360 (la primera vez tarda bastante)"
 [ -x "${TC}g++" ] || bash xsdk/tools/toolchain/build.sh
 echo "== 3/5 librerías"
+python3 "$PORT/tools/parchear_xsdk.py" xsdk   # logros reales de Xbox 360
 make -C xsdk build/libxsdk.a TOOLCHAIN="$TC" -j"$(nproc)"
 make -C vulkan4xenon build/libvulkan4xenon.a XSDK=../xsdk TOOLCHAIN="$TC" -j"$(nproc)"
 echo "== 4/5 traducción de la ROM a C"

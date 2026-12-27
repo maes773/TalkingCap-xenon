@@ -7,6 +7,8 @@
 #define MAX_Y 32
 #define MAX_STEP 3      /* pixeles por cuadro */
 
+int g_cam_range = 100;
+
 static int target(int v, int max)
 {
     if (v > -DEAD && v < DEAD) return 0;
@@ -28,6 +30,6 @@ static int approach(int pos, int goal)
 void camera_update(int rx, int ry, bool allowed)
 {
     if (!allowed) { g_pan_x = g_pan_y = 0; return; }
-    g_pan_x = approach(g_pan_x, target(rx, MAX_X));
-    g_pan_y = approach(g_pan_y, -target(ry, MAX_Y));   /* en pantalla, y crece hacia abajo */
+    g_pan_x = approach(g_pan_x, target(rx, MAX_X * g_cam_range / 100));
+    g_pan_y = approach(g_pan_y, -target(ry, MAX_Y * g_cam_range / 100));   /* en pantalla, y crece hacia abajo */
 }

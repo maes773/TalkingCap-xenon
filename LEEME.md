@@ -25,3 +25,12 @@ El menú de configuración está en `x360/menu.c` (lógica y dibujo), `x360/menu
 ## Cambios v3 (fusionados)
 Panorámico (Video > Tamaño de imagen, o botón Y), cámara con el stick derecho (`core/camera.c`), Start acelera
 diálogos y salta cinemáticas (`core/story.c`). Compilar en Linux/WSL: `bash compilar.sh ROM.gba`.
+
+## Cambios v4: logros reales de Xbox 360
+- `core/achieve.c`: los 66 logros de RetroAchievements (juego 559, 705 puntos). Cada fila indica si la detección es fiel (1), aproximada (2) o inexistente (0).
+- `tools/gen_spa.py`: genera el SPA (base XDBF con textos, puntos e iconos) a partir de `achieve.c`; `x360/Makefile` lo enlaza en el programa y lo declara como recurso del XEX (ID de título 544D4331, cambiable con `TITLE_ID=`).
+- `tools/parchear_xsdk.py`: añade a xsdk la importación `XMsgStartIORequest` y la opción `--spa` de `elf2xex.py` (`compilar.sh` lo ejecuta solo).
+- Al desbloquear: se envía el mensaje de XUserWriteAchievements al perfil elegido, se guarda `logros_<gamertag>.txt` y sale el aviso. Sin probar en consola ni en Xenia.
+
+## Cambios v5: cargas rápidas
+`core/speedup.c`: durante los cambios de sala/zona y los fundidos (no en escenas ni menús, ni en los créditos) el bucle principal emula sin dibujar ni sonar, con un tope de 14 ms por imagen mostrada. El estado del juego no cambia; solo se pasa antes por el tiempo muerto.

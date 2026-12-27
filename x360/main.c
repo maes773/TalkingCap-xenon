@@ -20,7 +20,7 @@
 #include "achieve.h"
 #include "gba.h"
 #include "camera.h"      /* [CAMARA] */
-#include "story.h"       /* [HISTORIA] */
+#include "story.h"
 #include "menu.h"        /* [MENU] */
 #include "menu_video.h"  /* [MENU] */
 
@@ -261,8 +261,8 @@ static void texture_barrier(VkImageLayout from, VkImageLayout to, VkAccessFlags 
     vkCmdPipelineBarrier(cmd, ss, ds, 0, 0, NULL, 0, NULL, 1, &b);
 }
 
-/* scale_mode: 0 = alto completo (1080x720), 1 = entero x4 (960x640), 2 = estirado, 3 = panoramico */
-static void video_present(int scale_mode, int linear)
+/* sw, sh: ancho y alto de la imagen en pixeles de pantalla (los da menu_scale_w/h) */
+static void video_present(int sw, int sh, int scale_mode, int linear)
 {
     static int bound = -1;
     VK(vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX));
@@ -272,6 +272,7 @@ static void video_present(int scale_mode, int linear)
     const u32 *fb = gba_wide_framebuffer();  /* [WIDE] 284x160 */
     static u32 shown[GBA_WW * GBA_SH];              /* [HISTORIA] copia con el aviso encima */
     memcpy(shown, fb, sizeof shown);
+    menu_picture(shown, GBA_WW * GBA_SH);
     story_draw(shown);
     /* bytes B, G, R, A en memoria; la CPU es big-endian */
     for (int i = 0; i < GBA_WW * GBA_SH; i++) staging_map[i] = __builtin_bswap32(shown[i] | 0xFF000000u);
@@ -291,9 +292,8 @@ static void video_present(int scale_mode, int linear)
         VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     texture_ready = true;
 
-    static const float size[4][2] = { { 1080, 720 }, { 960, 640 }, { 1280, 720 }, { 1280, 720 } };
-    /* [WIDE] la textura es de 284: en los modos 4:3 se ensancha para que los 240 del centro midan lo mismo */
-    const float w = (scale_mode == 3 ? SCREEN_W : size[scale_mode][0] * GBA_WW / GBA_W) / SCREEN_W, h = size[scale_mode][1] / SCREEN_H;
+    /* rect en NDC: la textura 284x160 se estira para llenar sw x sh pixeles de pantalla */
+    const float w = (float)sw / SCREEN_W, h = (float)sh / SCREEN_H;
     const float rect[4] = { -w, -h, w, h };
     menu_video_upload(cmd, (const uint32_t *)gba_framebuffer(), scale_mode);  /* [MENU] */
     const VkClearValue black = { .color = { .float32 = { 0, 0, 0, 1 } } };
@@ -397,6 +397,9 @@ static void on_exit_title(void)
 
 /* ---------------------------------------------------------------- mando */
 static int g_pad;                                 /* mando (= usuario) que juega */
+extern const unsigned int tmc_spa_size;           /* [LOGROS] SPA enlazado en la imagen */
+extern const unsigned char tmc_spa[];
+static int g_user = -1;                           /* usuario con sesion (-1 = invitado) */
 static int stick_rx, stick_ry;   /* [CAMARA] */
 
 static u16 read_pad(int *scale_mode, int *linear)
@@ -414,7 +417,7 @@ static u16 read_pad(int *scale_mode, int *linear)
     const u16 b = in.gamepad.buttons;
     const u16 pressed = b & ~before;
     before = b;
-    if (pressed & INPUT_GAMEPAD_Y) *scale_mode = (*scale_mode + 1) % 4;   /* [WIDE] */
+    if (pressed & INPUT_GAMEPAD_Y) *scale_mode = (*scale_mode + 1) % menu_scale_count();   /* [WIDE] */
     stick_rx = in.gamepad.thumb_rx;   /* [CAMARA] el clic derecho queda libre */
     stick_ry = in.gamepad.thumb_ry;
 
@@ -459,20 +462,36 @@ static void ach_choose(const char *name)
         safe[n++] = (*c >= '0' && *c <= '9') || (*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z') || *c == '-' ? *c : '_';
     safe[n] = '\0';
     snprintf(ach_path, sizeof ach_path, ACH_DIR "%s.txt", safe);
-    unsigned mask = 0;
+    char text[160];
     FILE *f = fopen(ach_path, "r");
-    if (f) {
-        if (fscanf(f, "mask=%x", &mask) != 1) mask = 0;
-        fclose(f);
-    }
-    ach_set_state(mask);
+    size_t got = 0;
+    if (f) { got = fread(text, 1, sizeof text - 1, f); fclose(f); }
+    text[got] = '\0';
+    ach_deserialize(f ? text : NULL);
 }
 
+/* Desbloqueo real en el perfil: el mismo mensaje que envia XUserWriteAchievements del XDK (app 0xFB, mensaje 0xB0008).
+   El numero de logro es el del SPA del XEX (indice + 1). Un invitado no tiene perfil: solo queda el registro local. */
+static void xbox_unlock(int index)
+{
+    static uint32_t entry[2], buffer[2];
+    if (g_user < 0) return;
+    entry[0] = (uint32_t)g_user;
+    entry[1] = (uint32_t)index + 1;
+    buffer[0] = 1;
+    buffer[1] = (uint32_t)(uintptr_t)entry;
+    const uint32_t r = XMsgStartIORequest(0xFB, 0xB0008, NULL, buffer, sizeof buffer);
+    xsdk_log_write("tmc: XUserWriteAchievements usuario %d logro %d -> %u", g_user, index + 1, (unsigned)r);
+}
+
+static unsigned ach_since_write;
 static void ach_write(void)
 {
     FILE *f = fopen(ach_path, "w");
     if (!f) { xsdk_log_write("tmc: no se pudo guardar los logros"); return; }
-    fprintf(f, "mask=%x\n", (unsigned)ach_state());
+    char text[160];
+    ach_serialize(text, sizeof text);
+    fputs(text, f);
     if (fclose(f) != 0) xsdk_log_write("tmc: fallo al escribir los logros");
 }
 
@@ -491,7 +510,7 @@ static int profile_select(int *scale_mode, int *linear)
             if (menu_profile_pad(pad, in.gamepad.buttons, &user, &g_pad)) return user;
         }
         if (menu_profile_wants_signin()) XamShowSigninUI(1, 0);
-        video_present(*scale_mode, *linear);
+        video_present(menu_scale_w(), menu_scale_h(), *scale_mode, *linear);
     }
 }
 
@@ -532,12 +551,14 @@ int main(void)
     menu_init(CFG_PATH, &scale_mode, &linear);  /* [MENU] */
 
     const int user = profile_select(&scale_mode, &linear);
+    g_user = user;
     MenuProfile profiles[4];
     profile_read(profiles);
     const char *who = user >= 0 ? profiles[user].name : "Invitado";
     menu_set_profile(who);
     ach_choose(who);
-    xsdk_log_write("tmc: perfil %s (mando %d)", who, g_pad);
+    xsdk_log_write("tmc: perfil %s (mando %d), SPA de %u bytes (%02x%02x%02x%02x)", who, g_pad, tmc_spa_size,
+        tmc_spa[0], tmc_spa[1], tmc_spa[2], tmc_spa[3]);
 
     u32 presented = 0;
     double mark = now_s(), last = mark, emu_total = 0, frame_max = 0, frame_sum = 0;
@@ -558,6 +579,7 @@ int main(void)
         if (menu_is_open()) run = 0;       /* [MENU] juego en pausa */
         if (menu_wants_quit()) {           /* [MENU] */
             if (save_pending) save_write();
+            ach_write();
             exit(0);
         }
         if (run && story_skipping()) {     /* [HISTORIA] escena a toda velocidad, sin dibujar ni sonar */
@@ -569,13 +591,16 @@ int main(void)
                 gba_audio(audio);
                 if (gba_save_dirty()) save_pending = 90;
                 const int a = ach_poll();          /* los logros tambien cuentan al saltar */
-                if (a >= 0) { ach_write(); menu_toast(a); }
+                if (a >= 0) { ach_write(); xbox_unlock(a); menu_toast(a); }
             } while (story_skipping() && now_s() - from < 0.014);
             run = 0;
         }
         for (int i = 0; i < run; i++) {
             g_skip_render = i + 1 < run;
-            camera_update(stick_rx, stick_ry, story_camera_allowed());  /* [CAMARA] */
+            int rx = stick_rx, ry = stick_ry;
+            menu_camera(&rx, &ry, &g_cam_range);
+            menu_story(&g_story_skip, &g_story_text);
+            camera_update(rx, ry, story_camera_allowed());              /* [CAMARA] */
             gba_set_keys(story_keys(keys));                             /* [HISTORIA] */
             gba_run_frame();
             const int n = gba_audio(audio);
@@ -584,8 +609,10 @@ int main(void)
             if (gba_save_dirty()) save_pending = 90;
             else if (save_pending > 1) save_pending--;
             const int a = ach_poll();
+            if (++ach_since_write >= 3600) { ach_since_write = 0; ach_write(); }   /* los contadores tambien se guardan */
             if (a >= 0) {
                 ach_write();
+                xbox_unlock(a);
                 menu_toast(a);
                 xsdk_log_write("tmc: logro desbloqueado: %s", ach_info(a)->title);
             }
@@ -594,7 +621,7 @@ int main(void)
         last_run = run;
         emu_total += now_s() - t_start;
         if (save_pending == 1) save_write();
-        video_present(scale_mode, linear);
+        video_present(menu_scale_w(), menu_scale_h(), scale_mode, linear);
         menu_tick();
 
         /* tiempos del cuadro de pantalla */

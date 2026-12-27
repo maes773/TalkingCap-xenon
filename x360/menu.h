@@ -14,7 +14,11 @@ enum { LAYER_FULL, LAYER_HUD_FPS, LAYER_HUD_STATS, LAYER_HUD_DEV, LAYER_TOAST, L
 
 /* Lee game:\tmc.cfg (o la ruta dada) y deja en *scale y *filter lo guardado. */
 void menu_init(const char *cfg_path, int *scale, int *filter);
-
+/* --- aspecto y escalado (implementadas en menu.c) --- */
+int  menu_scale_w(void);
+int  menu_scale_h(void);
+int  menu_aspect(void);
+int  menu_scale_count(void);
 /* Se llama una vez por cuadro con el mando recien leido. Puede modificar los valores (boton B,
  * gatillos, zona muerta) antes de que el juego los traduzca. Devuelve true si el juego no debe
  * recibir nada (menu abierto, o botones aun pulsados tras cerrarlo). Se abre solo con el clic del stick izquierdo. */
@@ -23,6 +27,9 @@ bool menu_pad(uint16_t *buttons, int16_t *lx, int16_t *ly, uint8_t *lt, uint8_t 
 bool menu_is_open(void);
 bool menu_wants_quit(void);
 void menu_volume(int16_t *stereo, int samples);
+void menu_camera(int *rx, int *ry, int *range);     /* aplica los ajustes al stick derecho */
+void menu_story(int *skip, int *fast_text);
+void menu_picture(uint32_t *pixels, int n);         /* brillo y color, 0x00RRGGBB */
 
 /* ---- perfil: pantalla de seleccion al iniciar ---- */
 typedef struct { bool signed_in; char name[17]; } MenuProfile;
@@ -56,6 +63,7 @@ void menu_tick(void);
 
 /* Para cada capa: 0 = no visible, 1 = visible y sin cambios, 2 = visible y out cambio (hay que subirla). */
 int menu_layer_render(int layer, uint32_t *out, const uint32_t *game, int scale);
+int menu_wide(void);
 /* Tamano de la textura y posicion en pantalla (en pixeles de 1280x720). */
 void menu_layer_geometry(int layer, int *w, int *h, int *x, int *y);
 
