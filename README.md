@@ -66,12 +66,12 @@ More improvements and optimizations will hopefully come as development continues
 
 ## Compatibility and Requirements
 
-**Currently supported ROM region: European (UE).**
+**Supported ROM regions: European, USA and Japanese.** The port detects the region of `tmc.gba` on startup.
 
 To use this port, you must provide your own legally obtained backup of the original *The Legend of Zelda: The Minish Cap* Game Boy Advance game.
 
 1. Obtain your own backup of the original GBA game.
-2. Make sure you are using the European (UE) ROM version.
+2. Use the European, USA or Japanese version (the build only includes the regions you compiled it with).
 3. Rename the ROM file to `tmc.gba`.
 4. Place it in the location expected by the port.
 
@@ -118,3 +118,12 @@ All original game assets and intellectual property belong to their respective ow
 **Made for fun, curiosity, and the love of Zelda.**
 
 *What started as a simple "let's see if we can port this" experiment became something much bigger.*
+
+
+## Botón de idioma
+
+`core/lang.c` pone el botón en la selección de archivo en las tres versiones y ofrece 11 idiomas a partir de una sola
+ROM original. `tools/mklang.py` (lo llama el Makefile) calcula con `tools/mkdelta.c` las diferencias entre las ROM y las
+mete en el ejecutable junto con los parches de `idiomas/`. Para que salgan todos hay que compilar con las tres ROM:
+`bash compilar.sh europea.gba usa.gba japonesa.gba`. La partida es una sola (`tmc.sav`).
+En PC: `LANGDIR=carpeta/ tmc rom cuadros prefijo`.

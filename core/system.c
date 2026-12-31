@@ -1,6 +1,7 @@
 /* CPU (despacho, modos, IRQ), registros de E/S, DMA, temporizadores y bucle de video. */
 #include <stdio.h>
 #include <stdlib.h>
+#include "region.h"
 #include "rec.h"
 #include "xbox.h"
 
@@ -315,9 +316,17 @@ int gba_init(u8 *rom, u32 rom_size)
 {
     g_rom = rom;
     g_rom_size = rom_size;
+    region_select(rom, rom_size);    /* [REGION] antes que nada: el resto lee sus direcciones */
     xbox_icons_apply(g_rom, rom_size);
     xbox_icons_apply(g_rom, rom_size);
     memset(&G, 0, sizeof G);
+    memset(g_ewram, 0, sizeof g_ewram);    /* [IDIOMAS] tambien sirve para reiniciar con otra ROM */
+    memset(g_iwram, 0, sizeof g_iwram);
+    memset(g_io, 0, sizeof g_io);
+    memset(g_pal, 0, sizeof g_pal);
+    memset(g_vram, 0, sizeof g_vram);
+    memset(g_oam, 0, sizeof g_oam);
+    keys_pressed = 0;
     memset(dma, 0, sizeof dma);
     memset(tim, 0, sizeof tim);
     G.cpsr_ctl = 0x1F;

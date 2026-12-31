@@ -1,13 +1,14 @@
 #include <string.h>
+#include "region.h"
 #include "xbox.h"
 
-/* Direcciones de los graficos sin comprimir en la version europea (BZMP). */
-#define ROM_HUD_A 0x5C3970u  /* 16x16 */
-#define ROM_HUD_B 0x5C39F0u  /* 16x16 */
-#define ROM_HUD_R 0x5C3A70u  /* 8x16 + 16x16 */
-#define ROM_TAB_R 0x8FF350u  /* 32x32 */
-#define ROM_TAB_L 0x8FF550u  /* 32x32 */
-#define ROM_FONT_KEYS 0x6A2230u  /* iconos de los dialogos: 128 bytes cada uno (A, B, L, R...) */
+/* [REGION] Graficos sin comprimir: son identicos en las tres versiones, solo cambia donde estan. */
+#define ROM_HUD_A (g_region->hud_gfx)           /* 16x16 */
+#define ROM_HUD_B (g_region->hud_gfx + 0x80u)   /* 16x16 */
+#define ROM_HUD_R (g_region->hud_gfx + 0x100u)  /* 8x16 + 16x16 */
+#define ROM_TAB_R (g_region->tab_gfx)           /* 32x32 */
+#define ROM_TAB_L (g_region->tab_gfx + 0x200u)  /* 32x32 */
+#define ROM_FONT_KEYS (g_region->key_font)      /* iconos de los dialogos: 128 bytes cada uno (A, B, L, R...) */
 
 /* ---------- dibujos: cada caracter es un indice de paleta en hexadecimal, '.' = transparente ---------- */
 
@@ -177,6 +178,36 @@ static const char *const key_rb[16] = {
     "0000000000000000",
 };
 
+/* [MANDO] el mismo dibujo del RB para el marcador nuevo, con los grises de la paleta de objetos 1 */
+int xbox_rb_pixel(int x, int y)
+{
+    static const u32 tone[6] = { 0x52636B, 0x738C94, 0xA5B5C6, 0xD6DEF0, 0xFFFFFF, 0x000000 };
+    const char c = hud_rb[y][x];
+    return c >= 'a' && c <= 'f' ? (int)tone[c - 'a'] : -1;
+}
+
+/* [MANDO] el boton del marcador original (16x16), tambien para X e Y. which: 0 A, 1 B, 2 X, 3 Y */
+int xbox_face_pixel(int which, int x, int y)
+{
+    static const u32 tone[4][4] = {
+        { 0x105810, 0x309018, 0x58C020, 0x98E848 },    /* A verde (los mismos tonos del juego) */
+        { 0x681010, 0xA82018, 0xE03828, 0xF87858 },    /* B roja */
+        { 0x102870, 0x1850A8, 0x2870E0, 0x60A8F8 },    /* X azul */
+        { 0x785000, 0xB08000, 0xE8B008, 0xF8D848 },    /* Y amarilla */
+    };
+    static const char *const letters[2][6] = {
+        { "ee..ee", "ee..ee", ".eeee.", ".eeee.", "ee..ee", "ee..ee" },   /* X */
+        { "ee..ee", "ee..ee", ".eeee.", "..ee..", "..ee..", "..ee.." },   /* Y */
+    };
+    char c = (which == 1 ? hud_b : hud_a)[y][x];
+    if (which >= 2 && x >= 4 && x <= 11 && y >= 5 && y <= 10) {
+        c = y >= 9 ? 'b' : 'c';
+        if (x >= 5 && x <= 10 && letters[which - 2][y - 5][x - 5] == 'e') c = 'e';
+    }
+    if (c >= 'a' && c <= 'd') return (int)tone[which][c - 'a'];
+    return c == 'e' ? 0xFFFFFF : c == 'f' ? 0x000000 : -1;
+}
+
 static int hexv(char c) { return c <= '9' ? (c == '.' ? 0 : c - '0') : c - 'a' + 10; }
 
 static void put_px(u8 *tile, int x, int y, int v)
@@ -201,7 +232,7 @@ static int active;
 void xbox_icons_apply(u8 *rom, u32 size)
 {
     active = 0;
-    if (size < 0x1000000 || memcmp(rom + 0xAC, "BZMP", 4)) return;
+    if (!region_select(rom, size)) return;
 
     blit(rom + ROM_HUD_A, 2, hud_a, 0, 16, 16, 0, 0);
     blit(rom + ROM_HUD_B, 2, hud_b, 0, 16, 16, 0, 0);

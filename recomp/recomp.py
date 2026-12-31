@@ -60,7 +60,11 @@ class Gen:
     # ---------------------------------------------------------------- helpers
     def jump(self, target, ctx):
         """Salto a una direccion constante."""
+        # [OPT] a una direccion se vuelve desde fuera si hay que salir de la funcion para llegar a ella
+        if target not in ctx["labels"] or target <= ctx["addr"]:
+            ctx["entries"].add(target)
         if target in ctx["labels"]:
+            ctx["refs"].add(target)
             if target <= ctx["addr"]:
                 return "{ if (cyc <= 0) { pc = %s; goto out; } goto L_%X; }" % (H(target), target)
             return "goto L_%X;" % target
@@ -459,13 +463,43 @@ class Gen:
 def paren(c):
     return c if c.startswith("(") else "(%s)" % c
 
+# [REGION] codigo de la cabecera -> carpeta de gen/
+REGIONS = {b"BZMP": "eu", b"BZME": "usa", b"BZMJ": "jp"}
+
+
+# [OPT] funciones medidas como las mas usadas (mismos nombres en las tres regiones)
+HOT = """InitializeAnimation GetNextFrame UpdateAnimationVariableFrames sub_080ADD70 sub_080ADDD8 sub_08007DCE
+FindValueForKey FindEntryForKey MPlayMain DrawEntity UpdateBgAnimations sub_080AF6B0 sub_080AF6CE sub_0801C25C
+CreateWindow sub_080AFB74 ObjectUpdate GameMain_Update UpdateEntities UpdateUIElements AgbMain
+ClearAllDeletedEntities CgbSound GetTileAtEntityPos GetActTileAtEntity GetSurfaceCalcType m4aSoundMain ply_note
+sub_080040A2 CheckOnScreen CollisionMain ClearHitboxList sub_080AF778""".split()
+
+
 def main():
     rom_path, elf_path, outdir = sys.argv[1:4]
     rom = open(rom_path, "rb").read()
+    tag = REGIONS.get(rom[0xAC:0xB0])
+    if not tag:
+        sys.exit("ROM no admitida: se necesita la europea, la USA o la japonesa")
+    outdir = os.path.join(outdir, tag)
     syms = read_symbols(elf_path)
     named = {}
     for name, val, sz, typ, bind, shndx in syms:
         named.setdefault(name, val)
+
+    # [HUD] puntos donde el port intercepta el juego. DrawUIElements tiene el mismo codigo en las tres regiones:
+    # con el esquema moderno no se dibujan los botones, objetos ni el texto de accion originales.
+    draw = named["DrawUIElements"] & ~1
+    hooks = {draw + 0xE: "if (port_hide_ui(rd8(r3 + 1))) goto L_%X;" % (draw + 0x40)}
+
+    # [IDIOMAS] la seleccion de archivo tiene 4 filas (la del boton de idioma) en todas las versiones
+    hooks[(named["sub_08050940"] & ~1) + 0x42] = "r6 = 4;"
+    # el boton de idioma del juego se dibuja tambien en USA y japonesa
+    hooks[(named["FileScreenObjects_Type0"] & ~1) + 0xE] = "r0 = 2;"
+    # su pantalla de lista la maneja core/lang.c: el juego no mueve ni recorta el idioma, y el rombo sigue al cursor
+    lsel = named["sub_08050DE4"] & ~1
+    hooks[lsel + 0x8A] = "goto L_%X;" % (lsel + 0x9C)
+    hooks[(named["FileScreenObjects_Type16"] & ~1) + 0x84] = "r5 = port_lang_cursor_y();"
 
     # Marcas de codigo/datos en la ROM
     marks = {}
@@ -525,63 +559,122 @@ def main():
 
     os.makedirs(outdir, exist_ok=True)
     unsupported = []
-    files, curf, count = [], None, 0
+
+    # [OPT] Solo son puntos de entrada las direcciones a las que se puede llegar desde fuera de la funcion C.
+    # Antes lo era cada instruccion, y eso impedia al compilador juntarlas: calculaba todos los indicadores
+    # y guardaba las tablas de salto de millones de casos. Entradas:
+    #   inicios de funcion y de bloque, destinos de saltos hacia atras o a otro bloque, la instruccion que sigue
+    #   a cualquier escritura del pc (vuelta de una llamada), cualquier palabra de la ROM que apunte al codigo
+    #   (punteros a funcion y tablas de switch), las direcciones tomadas con ADR y todo el codigo ARM/en RAM.
+    entries = set(funcs)
+    for start in range(0, 4, 2):
+        for (v,) in struct.iter_unpack("<I", rom[start:start + ((len(rom) - start) & ~3)]):
+            if ROM_BASE <= v < ROM_BASE + len(rom):
+                entries.add(v & ~1)
+    code = {}             # indice de bloque -> [(direccion, codigo C)]
+    refs = set()
+    hi = None                                       # primera mitad de un bl de Thumb
     for cid, (reg, insns) in enumerate(chunks):
-        if curf is None or count >= INSNS_PER_FILE:
-            if curf:
-                curf.close()
-            fname = "rec_%03d.c" % len(files)
-            files.append(fname)
-            curf = open(os.path.join(outdir, fname), "w")
-            curf.write('#include "rec.h"\n\n')
-            count = 0
-        count += len(insns)
         labels = {i[0] for i in insns}
-        o = curf
-        o.write("void rec_%d(void)\n{\n    REGS();\n    switch (pc) {\n" % cid)
+        entries.add(insns[0][0])
+        keep_all = reg.run != reg.load or any(mode == "t" and op & 0xFF87 == 0x4487 for _, mode, op, _ in insns)
+        out = []
         for addr, mode, op, step in insns:
-            o.write("    case 0x%Xu: goto L_%X;\n" % (addr, addr))
+            ctx = {"addr": addr, "labels": labels, "region": reg, "unsupported": unsupported,
+                   "entries": entries, "refs": refs}
+            c = gen.thumb(op, ctx) if mode == "t" else gen.arm(op, ctx)
+            c = re.sub(r"\br8\b", "r8_", c)
+            if keep_all or mode == "a":
+                entries.add(addr)
+            # el destino de un bl se alcanza desde fuera aunque no sea una funcion con simbolo propio
+            if mode == "t" and op & 0xF800 == 0xF800 and hi is not None and hi[0] == addr - 2:
+                entries.add((hi[1] + (op & 0x7FF) * 2) & 0xFFFFFFFF)
+            hi = (addr, addr + 4 + (sext(op & 0x7FF, 11) << 12)) if mode == "t" and op & 0xF800 == 0xF000 else None
+            if mode == "t" and op & 0xF800 == 0xA000:                  # adr
+                entries.add(((addr + 4) & ~2) + (op & 0xFF) * 4)
+            if "pc =" in c or "return" in c:
+                entries.add(addr + step)
+            if addr in hooks:     # despues de la instruccion
+                for t in re.findall(r"goto L_([0-9A-F]+)", hooks[addr]):
+                    refs.add(int(t, 16))
+            out.append((addr, mode, c))
+        code[cid] = out
+
+    # [OPT] lo que se ejecuta a todas horas (codigo en RAM, mezclador, bucles de dibujo y animacion) va a
+    # un archivo aparte que se compila para velocidad; el resto, para ocupar poco
+    hot_addrs = {named[n] & ~1 for n in HOT if n in named}
+
+    def is_hot(reg, insns):
+        return reg.run != reg.load or any(a in hot_addrs for a, _, _, _ in insns)
+
+    files, curf, count = [], None, 0
+    hot = open(os.path.join(outdir, "rec_%s_hot.c" % tag), "w")
+    hot.write('#include "rec.h"\n\n')
+    for cid, (reg, insns) in enumerate(chunks):
+        if is_hot(reg, insns):
+            o = hot
+        else:
+            if curf is None or count >= INSNS_PER_FILE:
+                if curf:
+                    curf.close()
+                fname = "rec_%s_%03d.c" % (tag, len(files))
+                files.append(fname)
+                curf = open(os.path.join(outdir, fname), "w")
+                curf.write('#include "rec.h"\n\n')
+                count = 0
+            count += len(insns)
+            o = curf
+        o.write("void %s_rec_%d(void)\n{\n    REGS();\n    switch (pc) {\n" % (tag, cid))
+        for addr, mode, op, step in insns:
+            if addr in entries:
+                o.write("    case 0x%Xu: goto L_%X;\n" % (addr, addr))
         o.write("    default: goto bad;\n    }\n")
-        for addr, mode, op, step in insns:
-            ctx = {"addr": addr, "labels": labels, "region": reg, "unsupported": unsupported}
-            code = gen.thumb(op, ctx) if mode == "t" else gen.arm(op, ctx)
-            code = re.sub(r"\br8\b", "r8_", code)
-            o.write("L_%X: cyc -= %d; %s\n" % (addr, 2 if mode == "t" else 3, code))
+        for addr, mode, c in code[cid]:
+            label = "L_%X: " % addr if addr in entries or addr in refs else ""
+            o.write("%scyc -= %d; %s\n" % (label, 2 if mode == "t" else 3, c))
+            if addr in hooks:
+                o.write("    " + hooks[addr] + "\n")
         last = insns[-1]
+        entries.add(last[0] + last[3])
         o.write("    pc = 0x%Xu; goto out;\n" % (last[0] + last[3]))
         o.write("bad:\n    cpu_fatal(\"entrada desconocida\", pc);\nout:\n    SAVE(); G.pc = pc; G.cyc = cyc;\n}\n\n")
     curf.close()
+    hot.close()
+    files.append("rec_%s_hot.c" % tag)
 
     # Tablas de despacho
-    with open(os.path.join(outdir, "dispatch.c"), "w") as o:
+    with open(os.path.join(outdir, "dispatch_%s.c" % tag), "w") as o:
         o.write('#include "rec.h"\n\n')
         for cid in range(len(chunks)):
-            o.write("void rec_%d(void);\n" % cid)
+            o.write("void %s_rec_%d(void);\n" % (tag, cid))
         o.write("\nstatic void (*const funcs[])(void) = {\n    0,\n")
         for cid in range(len(chunks)):
-            o.write("    rec_%d,\n" % cid)
+            o.write("    %s_rec_%d,\n" % (tag, cid))
         o.write("};\n\n")
         for ri, reg in enumerate(regions):
             table = [0] * (reg.size // 2)
             for cid, (r, insns) in enumerate(chunks):
                 if r is reg:
                     for addr, mode, op, step in insns:
-                        table[(addr - reg.run) // 2] = cid + 1
+                        if addr in entries:
+                            table[(addr - reg.run) // 2] = cid + 1
             o.write("static const uint16_t tab%d[%d] = {\n" % (ri, len(table)))
             for i in range(0, len(table), 24):
                 o.write("    " + ",".join(map(str, table[i:i + 24])) + ",\n")
             o.write("};\n\n")
-        o.write("rec_fn rec_lookup(uint32_t pc)\n{\n    uint32_t off;\n")
+        o.write("rec_fn %s_rec_lookup(uint32_t pc)\n{\n    uint32_t off;\n" % tag)
         for ri, reg in enumerate(regions):
             o.write("    off = pc - 0x%Xu;\n    if (off < 0x%Xu) return funcs[tab%d[off >> 1]];\n" % (reg.run, reg.size, ri))
         o.write("    return 0;\n}\n")
     with open(os.path.join(outdir, "files.mk"), "w") as o:
-        o.write("REC_SOURCES := " + " ".join(files + ["dispatch.c"]) + "\n")
+        o.write("REC_SOURCES += " + " ".join(files + ["dispatch_%s.c" % tag]) + "\n")
+        o.write("REGIONS += %s\n" % tag)
 
     total = sum(len(c[1]) for c in chunks)
     print("funciones C: %d, instrucciones: %d, archivos: %d" % (len(chunks), total, len(files)))
     for r in regions:
         print("region run=%08X load=%08X size=%X" % (r.run, r.load, r.size))
+    print("puntos de entrada: %d" % sum(1 for c in chunks for i in c[1] if i[0] in entries))
     print("no soportadas: %d" % len(unsupported))
     for u in unsupported[:20]:
         print("   %08X %s" % u)

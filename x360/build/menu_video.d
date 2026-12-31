@@ -1,4 +1,4 @@
-build/menu_video.o: menu_video.c menu.h menu_video.h \
+build/menu_video.o: menu_video.c menu.h ../core/journal.h menu_video.h \
  /home/USER/vulkan4xenon/third_party/vulkan-headers/include/vulkan/vulkan.h \
  /home/USER/vulkan4xenon/third_party/vulkan-headers/include/vulkan/vk_platform.h \
  /home/USER/vulkan4xenon/third_party/vulkan-headers/include/vulkan/vulkan_core.h \
@@ -20,6 +20,7 @@ build/menu_video.o: menu_video.c menu.h menu_video.h \
  /home/USER/vulkan4xenon/third_party/vulkan-headers/include/vk_video/vulkan_video_codec_vp9std.h \
  /home/USER/xsdk/include/xsdk/log.h /home/USER/xsdk/include/xsdk/kernel.h
 menu.h:
+../core/journal.h:
 menu_video.h:
 /home/USER/vulkan4xenon/third_party/vulkan-headers/include/vulkan/vulkan.h:
 /home/USER/vulkan4xenon/third_party/vulkan-headers/include/vulkan/vk_platform.h:

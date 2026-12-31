@@ -1,5 +1,6 @@
 /* [AUTOGUARDADO] No toca la logica del juego: cuando es seguro, ejecuta WriteSaveFile(archivo, &gSave) igual
  * que el menu de pausa, y deja el estado del procesador como estaba. Direcciones de la ROM europea. */
+#include "region.h"
 #include "autosave.h"
 #include "rec.h"
 #include "story.h"
@@ -7,7 +8,7 @@
 int g_autosave_mode, g_autosave_icon;
 int g_autosave_frames;
 
-#define WRITE_SAVE_FILE 0x0807C92Cu
+#define WRITE_SAVE_FILE (g_region->write_save_file)
 #define GSAVE 0x02002A40u
 #define GSAVE_HEADER 0x02000000u
 #define SENTINEL 0x00000140u        /* direccion de retorno que no es codigo del juego */

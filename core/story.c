@@ -3,6 +3,8 @@
 #include <string.h>
 
 #include "story.h"
+#include <stdbool.h>
+#include "i18n.h"
 
 enum { KEY_A = 1, KEY_B = 2, KEY_START = 8 };
 enum { PROMPT_NONE, PROMPT_SKIP, PROMPT_NO };
@@ -141,9 +143,12 @@ void story_draw(u32 *f)
     else if (prompt == PROMPT_NO) msg = "La cinem\xC3\xA1tica no se puede saltar";
     else return;
 
+    /* [IDIOMA] traducido: con las letras del juego, que admiten cualquier alfabeto */
+    const bool other = tr(msg) != msg;
+    if (other) msg = tr(msg);
     int len = 0;
     for (const char *p = msg; *p; p++) len += ((u8)*p != 0xC3);
-    const int w = len * 6 + (button ? 20 : 0) + 8;
+    const int w = (other ? i18n_mini_width(msg) : len * 6) + (button ? 20 : 0) + 8;
     /* esquina inferior derecha, dentro de los 240 centrales y por encima de las rupias */
     const int x = (GBA_WW + GBA_W) / 2 - w - 4, y = GBA_SH - 34;
     for (int j = 0; j < 18; j++)
@@ -152,5 +157,6 @@ void story_draw(u32 *f)
             *p = (*p >> 2) & 0x3F3F3F;
         }
     if (button) start_button(f, x + 11, y + 9);
-    text(f, x + (button ? 22 : 4), y + 5, msg);
+    if (other) i18n_mini_draw(f, GBA_WW, GBA_SH, x + (button ? 22 : 4), y + 1, msg, 0xFFFFFF);
+    else text(f, x + (button ? 22 : 4), y + 5, msg);
 }

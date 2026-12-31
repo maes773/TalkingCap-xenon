@@ -1,0 +1,7 @@
+# Catálogo de parches de la pestaña Parches. Va junto a tmc.xex.
+# Formato:  Nombre | REGION (BZMP, BZME o BZMJ) | dirección https que termine en .ips, .bps o .ups
+# Ejemplo (quita el # y pon una dirección real):
+# Mi parche | BZMP | https://ejemplo.com/mi_parche.bps
+#
+# Lista en internet con el mismo formato, para publicar parches sin tocar la consola:
+# lista = https://ejemplo.com/catalogo.txt

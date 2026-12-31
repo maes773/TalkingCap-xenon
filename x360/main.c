@@ -1,5 +1,6 @@
 /* The Minish Cap para Xbox 360: imagen por vulkan4xenon; mando, sonido y archivos por xsdk.
- * Junto al .xex: tmc.gba (la ROM europea del usuario). La partida se guarda en tmc.sav. */
+ * Junto al .xex: las ROM del usuario (tmc.gba, tmc_eu.gba, tmc_usa.gba, tmc_jp.gba) y en idiomas\ los parches.
+ * La partida es una sola para todos los idiomas: tmc.sav. */
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,6 +10,7 @@
 
 #include <vulkan/vulkan.h>
 
+#include "region.h"
 #include "shaders/quad.h"
 #include "vulkan4xenon.h"
 #include "xsdk/audio.h"
@@ -20,16 +22,24 @@
 #include "achieve.h"
 #include "gba.h"
 #include "camera.h"
-#include "autosave.h"    /* [AUTOGUARDADO] */      /* [CAMARA] */
+#include "autosave.h"    /* [AUTOGUARDADO] */
+#include "mixer.h"       /* [MEZCLA] */      /* [CAMARA] */
+#include "controls.h"    /* [MANDO] */
+#include "journal.h"     /* [DIARIO] */
+#include "lang.h"        /* [IDIOMAS] */
+#include "rumble.h"      /* [VIBRACION] */
 #include "story.h"
 #include "menu.h"        /* [MENU] */
 #include "menu_video.h"  /* [MENU] */
 
 
-#define ROM_PATH "game:\\tmc.gba"
-#define SAVE_PATH "game:\\tmc.sav"
 #define CFG_PATH "game:\\tmc.cfg"   /* [MENU] */
 #define ACH_DIR "game:\\logros_"
+#define PAD_DIR "game:\\controles_"
+#define LOG_DIR "game:\\diario_"
+
+/* [IDIOMAS] una sola partida: al cambiar de region solo se ajusta su firma */
+static const char save_path[] = "game:\\tmc.sav", save_tmp[] = "game:\\tmc.sav.tmp";
 #define SCREEN_W 1280
 #define SCREEN_H 720
 #define IMAGES 3
@@ -275,7 +285,18 @@ static void video_present(int sw, int sh, int scale_mode, int linear)
     memcpy(shown, fb, sizeof shown);
     menu_picture(shown, GBA_WW * GBA_SH);
     story_draw(shown);
+    if (menu_modern_controls()) {                   /* [MANDO] botones y rueda */
+        g_hud_layout = menu_hud_layout();
+        if (g_wide) controls_draw(shown, GBA_WW);
+        else {                                      /* solo sobre los 240 del centro */
+            static u32 mid[GBA_W * GBA_SH];
+            for (int y = 0; y < GBA_SH; y++) memcpy(mid + y * GBA_W, shown + y * GBA_WW + (GBA_WW - GBA_W) / 2, GBA_W * 4);
+            controls_draw(mid, GBA_W);
+            for (int y = 0; y < GBA_SH; y++) memcpy(shown + y * GBA_WW + (GBA_WW - GBA_W) / 2, mid + y * GBA_W, GBA_W * 4);
+        }
+    }
     autosave_draw(shown);                             /* [AUTOGUARDADO] */
+    lang_draw(shown, GBA_WW);                         /* [IDIOMAS] */
     /* bytes B, G, R, A en memoria; la CPU es big-endian */
     for (int i = 0; i < GBA_WW * GBA_SH; i++) staging_map[i] = __builtin_bswap32(shown[i] | 0xFF000000u);
 
@@ -373,12 +394,12 @@ static void save_write(void)
 {
     u32 size;
     const u8 *data = gba_save_data(&size);
-    FILE *f = fopen(SAVE_PATH ".tmp", "wb");
+    FILE *f = fopen(save_tmp, "wb");
     if (!f) { xsdk_log_write("tmc: no se pudo crear la partida"); return; }
     const int ok = fwrite(data, 1, size, f) == size;
     if (fclose(f) != 0 || !ok) { xsdk_log_write("tmc: fallo al escribir la partida"); return; }
-    remove(SAVE_PATH);
-    if (rename(SAVE_PATH ".tmp", SAVE_PATH) != 0) xsdk_log_write("tmc: fallo al renombrar la partida");
+    remove(save_path);
+    if (rename(save_tmp, save_path) != 0) xsdk_log_write("tmc: fallo al renombrar la partida");
     else save_pending = 0;
 }
 
@@ -386,20 +407,37 @@ static void save_load(void)
 {
     u32 size;
     u8 *data = gba_save_data(&size);
-    FILE *f = fopen(SAVE_PATH, "rb");
-    if (!f) f = fopen(SAVE_PATH ".tmp", "rb");    /* apagado entre remove y rename */
+    FILE *f = fopen(save_path, "rb");
+    if (!f) f = fopen(save_tmp, "rb");    /* apagado entre remove y rename */
+    if (!f) {    /* partidas de la version anterior, que las separaba por region */
+        const int jp = !memcmp(g_region->id, "BZMJ", 4);
+        f = fopen(jp ? "game:\\tmc_jp.sav" : "game:\\tmc_usa.sav", "rb");
+        if (!f) f = fopen(jp ? "game:\\tmc_usa.sav" : "game:\\tmc_jp.sav", "rb");
+    }
     if (!f) return;
     if (fread(data, 1, size, f) != size) xsdk_log_write("tmc: partida incompleta");
     fclose(f);
+    lang_fix_save(data, size);
+}
+
+/* ---------------------------------------------------------------- vibracion */
+static int g_pad;                                 /* mando (= usuario) que juega */
+static u16 motor_low, motor_high;                 /* lo ultimo enviado al mando */
+
+static void motors(u16 low, u16 high)
+{
+    if (low == motor_low && high == motor_high) return;
+    const INPUT_VIBRATION v = { low, high };
+    if (XamInputSetState(g_pad, 0, &v) == ERROR_SUCCESS) { motor_low = low; motor_high = high; }
 }
 
 static void on_exit_title(void)
 {
+    motors(0, 0);
     if (save_pending) save_write();
 }
 
 /* ---------------------------------------------------------------- mando */
-static int g_pad;                                 /* mando (= usuario) que juega */
 extern const unsigned int tmc_spa_size;           /* [LOGROS] SPA enlazado en la imagen */
 extern const unsigned char tmc_spa[];
 static int g_user = -1;                           /* usuario con sesion (-1 = invitado) */
@@ -411,15 +449,30 @@ static u16 read_pad(int *scale_mode, int *linear)
     static u16 before;
     INPUT_STATE in = { 0 };
     if (XamInputGetState(g_pad, 0, &in) != ERROR_SUCCESS) return 0;
+    const s16 raw_lx = in.gamepad.thumb_lx, raw_ly = in.gamepad.thumb_ly;   /* [MANDO] para la rueda */
     /* [MENU] puede quedarse con el mando o ajustar botones, gatillos y stick */
     if (menu_pad(&in.gamepad.buttons, &in.gamepad.thumb_lx, &in.gamepad.thumb_ly,
             &in.gamepad.left_trigger, &in.gamepad.right_trigger, scale_mode, linear)) {
         before = 0xFFFF;
         return 0;
     }
+    if (menu_take_start()) in.gamepad.buttons |= INPUT_GAMEPAD_START;   /* [MENU] "Menu del juego" */
     const u16 b = in.gamepad.buttons;
     const u16 pressed = b & ~before;
     before = b;
+    if (menu_modern_controls()) {   /* [MANDO] */
+        const int wheel = controls_wheel_open();
+        const PadState ps = { .buttons = b, .lt = in.gamepad.left_trigger, .rt = in.gamepad.right_trigger,
+            .lx = wheel ? raw_lx : in.gamepad.thumb_lx, .ly = wheel ? raw_ly : in.gamepad.thumb_ly,
+            .rx = in.gamepad.thumb_rx, .ry = in.gamepad.thumb_ry };
+        const u16 keys = controls_keys(&ps);
+        if (!controls_wheel_open()) {   /* [CAMARA] con la rueda abierta el stick derecho elige objeto */
+            stick_rx = in.gamepad.thumb_rx;
+            stick_ry = in.gamepad.thumb_ry;
+        }
+        return keys;
+    }
+    controls_classic();
     if (pressed & INPUT_GAMEPAD_Y) *scale_mode = (*scale_mode + 1) % menu_scale_count();   /* [WIDE] */
     stick_rx = in.gamepad.thumb_rx;   /* [CAMARA] el clic derecho queda libre */
     stick_ry = in.gamepad.thumb_ry;
@@ -473,6 +526,69 @@ static void ach_choose(const char *name)
     ach_deserialize(f ? text : NULL);
 }
 
+/* [MANDO] objetos asignados a X, Y y B, un archivo por perfil */
+static char pad_path[96];
+
+static void pad_choose(const char *name)
+{
+    char safe[17];
+    int n = 0;
+    for (const char *c = name; *c && n < 16; c++)
+        safe[n++] = (*c >= '0' && *c <= '9') || (*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z') || *c == '-' ? *c : '_';
+    safe[n] = '\0';
+    snprintf(pad_path, sizeof pad_path, PAD_DIR "%s.txt", safe);
+    char text[64];
+    FILE *f = fopen(pad_path, "r");
+    size_t got = 0;
+    if (f) { got = fread(text, 1, sizeof text - 1, f); fclose(f); }
+    text[got] = '\0';
+    controls_load(f ? text : NULL);
+}
+
+static void pad_write(void)
+{
+    char text[64];
+    controls_save(text, sizeof text);
+    FILE *f = fopen(pad_path, "w");
+    if (!f) { xsdk_log_write("tmc: no se pudo guardar los controles"); return; }
+    fputs(text, f);
+    if (fclose(f) != 0) xsdk_log_write("tmc: fallo al escribir los controles");
+}
+
+/* [DIARIO] contadores del diario, un archivo por perfil */
+static char log_path[96];
+
+static void log_choose(const char *name)
+{
+    char safe[17];
+    int n = 0;
+    for (const char *c = name; *c && n < 16; c++)
+        safe[n++] = (*c >= '0' && *c <= '9') || (*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z') || *c == '-' ? *c : '_';
+    safe[n] = '\0';
+    snprintf(log_path, sizeof log_path, LOG_DIR "%s.txt", safe);
+    char text[256];
+    FILE *f = fopen(log_path, "r");
+    if (!f && g_region->suffix[0]) {          /* diario de la version anterior */
+        char old[96];
+        snprintf(old, sizeof old, LOG_DIR "%s%s.txt", safe, g_region->suffix);
+        f = fopen(old, "r");
+    }
+    size_t got = 0;
+    if (f) { got = fread(text, 1, sizeof text - 1, f); fclose(f); }
+    text[got] = '\0';
+    journal_deserialize(f ? text : NULL);
+}
+
+static void log_write(void)
+{
+    char text[256];
+    journal_serialize(text, sizeof text);
+    FILE *f = fopen(log_path, "w");
+    if (!f) { xsdk_log_write("tmc: no se pudo guardar el diario"); return; }
+    fputs(text, f);
+    if (fclose(f) != 0) xsdk_log_write("tmc: fallo al escribir el diario");
+}
+
 /* Desbloqueo real en el perfil: el mismo mensaje que envia XUserWriteAchievements del XDK (app 0xFB, mensaje 0xB0008).
    El numero de logro es el del SPA del XEX (indice + 1). Un invitado no tiene perfil: solo queda el registro local. */
 static void xbox_unlock(int index)
@@ -504,9 +620,15 @@ static int profile_select(int *scale_mode, int *linear)
     MenuProfile prof[4];
     int user = -1;
     profile_read(prof);
+    /* [PERFIL] el mando 1 entra solo si ya tiene sesion iniciada: no hay que pulsar nada */
+    if (prof[0].signed_in) { g_pad = 0; return 0; }
     menu_profile_open(prof);
     for (u32 tick = 0;; tick++) {
         if (tick % 30 == 29) { profile_read(prof); menu_profile_refresh(prof); }
+        if (prof[0].signed_in) {               /* [PERFIL] el mando 1 inicio sesion ahora: entra tambien solo */
+            menu_profile_pad(0, 0, &user, &g_pad);
+            if (menu_profile_pad(0, 0x1000, &user, &g_pad)) return user;
+        }
         for (int pad = 0; pad < 4; pad++) {
             INPUT_STATE in = { 0 };
             if (XamInputGetState(pad, 0, &in) != ERROR_SUCCESS) continue;
@@ -520,14 +642,11 @@ static int profile_select(int *scale_mode, int *linear)
 /* ---------------------------------------------------------------- principal */
 static u8 *load_rom(u32 *size)
 {
-    FILE *f = fopen(ROM_PATH, "rb");
-    if (!f) fail("falta tmc.gba junto al .xex", 0);
     u8 *rom = malloc(16 << 20);
     if (!rom) fail("sin memoria para la ROM", 0);
-    *size = fread(rom, 1, 16 << 20, f);
-    fclose(f);
-    if (*size != 16 << 20 || memcmp(rom + 0xAC, "BZMP", 4) != 0)
-        fail("tmc.gba no es la version europea de The Minish Cap", (int)*size);
+    lang_init("game:\\", '\\');          /* [IDIOMAS] */
+    if (!lang_boot(rom)) fail("junto al .xex no hay ninguna ROM de The Minish Cap (tmc.gba)", 0);
+    *size = 16 << 20;
     return rom;
 }
 
@@ -539,6 +658,7 @@ int main(void)
     u8 *rom = load_rom(&rom_size);
     save_load();
     gba_init(rom, rom_size);
+    controls_init(rom, rom_size);                 /* [MANDO] */
     video_texture();
     video_swapchain();
     video_pipeline();
@@ -560,6 +680,8 @@ int main(void)
     const char *who = user >= 0 ? profiles[user].name : "Invitado";
     menu_set_profile(who);
     ach_choose(who);
+    pad_choose(who);                              /* [MANDO] */
+    log_choose(who);                              /* [DIARIO] */
     xsdk_log_write("tmc: perfil %s (mando %d), SPA de %u bytes (%02x%02x%02x%02x)", who, g_pad, tmc_spa_size,
         tmc_spa[0], tmc_spa[1], tmc_spa[2], tmc_spa[3]);
 
@@ -568,9 +690,18 @@ int main(void)
     u64 mark_frames = 0, ran_total = 0;
     static float history[120];
     int history_n = 0, last_run = 1;
+    u16 rumble_low = 0, rumble_high = 0;          /* [VIBRACION] */
     for (;;) {
         const double t_start = now_s();
+        menu_journal_allowed(journal_available());   /* [DIARIO] */
+        const bool was_journal = menu_journal_is_open();
         const u16 keys = read_pad(&scale_mode, &linear);
+        if (menu_journal_is_open() && !was_journal) {
+            static Journal j;
+            journal_read(&j);
+            menu_set_journal(&j);
+            log_write();
+        }
         /* El sonido marca el ritmo: la GBA va a 59,73 Hz sea cual sea la salida de video. */
         int run = 1;
         if (sound) {
@@ -580,19 +711,25 @@ int main(void)
         }
         g_wide = menu_wide();               /* [WIDE] corregido: antes usaba el tamano, no el aspecto */
         if (menu_is_open()) run = 0;       /* [MENU] juego en pausa */
+        if (controls_wheel_open() && menu_modern_controls()) run = 0;   /* [MANDO] rueda: juego en pausa */
+        else if (controls_changed()) pad_write();
         if (menu_wants_quit()) {           /* [MENU] */
+            motors(0, 0);
             if (save_pending) save_write();
             ach_write();
+            log_write();
             exit(0);
         }
+        if (story_skipping()) { rumble_reset(); rumble_low = rumble_high = 0; }   /* [VIBRACION] */
         if (run && story_skipping()) {     /* [HISTORIA] escena a toda velocidad, sin dibujar ni sonar */
             const double from = now_s();
             g_skip_render = 1;
             do {
-                gba_set_keys(story_keys(keys));
+                gba_set_keys(lang_keys(story_keys(keys)));
                 gba_run_frame();
                 gba_audio(audio);
                 if (gba_save_dirty()) save_pending = 90;
+                journal_poll();
                 const int a = ach_poll();          /* los logros tambien cuentan al saltar */
                 if (a >= 0) { ach_write(); xbox_unlock(a); menu_toast(a); }
             } while (story_skipping() && now_s() - from < 0.014);
@@ -604,17 +741,21 @@ int main(void)
             menu_camera(&rx, &ry, &g_cam_range);
             menu_story(&g_story_skip, &g_story_text);
             camera_update(rx, ry, story_camera_allowed());              /* [CAMARA] */
-            gba_set_keys(story_keys(keys));                             /* [HISTORIA] */
+            gba_set_keys(lang_keys(story_keys(keys)));                  /* [HISTORIA] [IDIOMAS] */
             gba_run_frame();
             menu_autosave(&g_autosave_mode, &g_autosave_icon);
             autosave_tick();                                            /* [AUTOGUARDADO] */
+            if (!story_skipping()) rumble_tick(&rumble_low, &rumble_high);   /* [VIBRACION] */
+            menu_mix(&g_vol_music, &g_vol_sfx, &g_vol_voice);
+            mixer_tick();                                               /* [MEZCLA] */
             const int n = gba_audio(audio);
             menu_volume(audio, n);  /* [MENU] */
             if (sound) ring_push(audio, n);
             if (gba_save_dirty()) save_pending = 90;
             else if (save_pending > 1) save_pending--;
+            journal_poll();
             const int a = ach_poll();
-            if (++ach_since_write >= 3600) { ach_since_write = 0; ach_write(); }   /* los contadores tambien se guardan */
+            if (++ach_since_write >= 3600) { ach_since_write = 0; ach_write(); log_write(); }   /* los contadores tambien se guardan */
             if (a >= 0) {
                 ach_write();
                 xbox_unlock(a);
@@ -622,6 +763,24 @@ int main(void)
                 xsdk_log_write("tmc: logro desbloqueado: %s", ach_info(a)->title);
             }
         }
+        const int want = lang_take_request();      /* [IDIOMAS] otro idioma: cargar su ROM y reiniciar */
+        if (want >= 0) {
+            motors(0, 0);
+            if (save_pending || gba_save_dirty()) save_write();
+            if (!lang_load(want, rom) && !lang_boot(rom)) fail("no se pudo leer la ROM", want);
+            u32 size;
+            u8 *data = gba_save_data(&size);
+            lang_fix_save(data, size);
+            gba_init(rom, rom_size);
+            controls_init(rom, rom_size);
+            pad_choose(who);
+            mixer_reset();
+            rumble_reset(); rumble_low = rumble_high = 0;
+        }
+        /* [VIBRACION] en pausa los motores paran; si no hubo cuadro de juego solo por el ritmo, siguen igual */
+        const bool quiet = !menu_rumble() || menu_is_open() || story_skipping() ||
+            (menu_modern_controls() && controls_wheel_open());
+        motors(quiet ? 0 : rumble_low, quiet ? 0 : rumble_high);
         ran_total += run;
         last_run = run;
         emu_total += now_s() - t_start;

@@ -23,14 +23,14 @@ El menú de configuración está en `x360/menu.c` (lógica y dibujo), `x360/menu
 `core/achieve.c` (logros locales, lee la partida en la memoria del juego), `x360/menu.c` (menú, selector de perfil, paneles de rendimiento y aviso de logro).
 
 ## Cambios v3 (fusionados)
-Panorámico (Video > Tamaño de imagen, o botón Y), cámara con el stick derecho (`core/camera.c`), Start acelera
-diálogos y salta cinemáticas (`core/story.c`). Compilar en Linux/WSL: `bash compilar.sh ROM.gba`.
+Panorámico (Video > Tamaño de imagen; botón Y solo en esquema clásico), cámara con el stick derecho (`core/camera.c`), Start acelera
+diálogos y salta cinemáticas (`core/story.c`). Compilar en Linux/WSL: `bash compilar.sh ROM.gba [ROM2.gba] [ROM3.gba]`.
 
-## Cambios v4: logros reales de Xbox 360
-- `core/achieve.c`: los 66 logros de RetroAchievements (juego 559, 705 puntos). Cada fila indica si la detección es fiel (1), aproximada (2) o inexistente (0).
-- `tools/gen_spa.py`: genera el SPA (base XDBF con textos, puntos e iconos) a partir de `achieve.c`; `x360/Makefile` lo enlaza en el programa y lo declara como recurso del XEX (ID de título 544D4331, cambiable con `TITLE_ID=`).
-- `tools/parchear_xsdk.py`: añade a xsdk la importación `XMsgStartIORequest` y la opción `--spa` de `elf2xex.py` (`compilar.sh` lo ejecuta solo).
-- Al desbloquear: se envía el mensaje de XUserWriteAchievements al perfil elegido, se guarda `logros_<gamertag>.txt` y sale el aviso. Sin probar en consola ni en Xenia.
+## Controles modernos
+`core/controls.c`: objetos en A/X/Y/B, acciones con RB, rueda con RT (juego en pausa) y botones de Xbox 360
+dibujados sobre la imagen. Iconos y paletas de los objetos se leen de la ROM. Menú > Controles > Esquema.
+Prueba en PC: `PAD=guion.txt tmc rom cuadros prefijo` (líneas "desde hasta botones_hex rt rx ry");
+`SHEET=hoja.ppm` guarda el diseño de los botones.
 
 ## Cambios v5: cargas rápidas
 `core/speedup.c`: durante los cambios de sala/zona y los fundidos (no en escenas ni menús, ni en los créditos) el bucle principal emula sin dibujar ni sonar, con un tope de 14 ms por imagen mostrada. El estado del juego no cambia; solo se pasa antes por el tiempo muerto.
@@ -42,3 +42,22 @@ diálogos y salta cinemáticas (`core/story.c`). Compilar en Linux/WSL: `bash co
 - Corregido: el modo Panorámico no se activaba (usaba el tamaño en vez del aspecto) y fuera de Panorámico la imagen salía comprimida.
 - Corregido: tamaños de imagen mayores que la salida de 1280x720 recortaban la imagen; se quitaron.
 - Menú con desplazamiento cuando hay más de 10 opciones en una pestaña.
+- Pestaña Logros: barra con el porcentaje de logros obtenidos.
+- Audio: volumen separado de música, efectos y voces (core/mixer.c).
+## Diario de aventuras
+`core/journal.c` lee historia, mazmorras, secundarias y cifras de la partida; `x360/menu.c` lo dibuja (LT).
+
+## Regiones (europea, USA y japonesa)
+
+Un solo `tmc.xex` reconoce la región de `tmc.gba` por su cabecera (BZMP, BZME o BZMJ). `recomp/recomp.py` traduce
+cada ROM a `gen/<región>/` (usa el .elf de esa región) y el Makefile compila las que encuentre. Las direcciones que
+cambian entre versiones están en `core/region.c`; la RAM del juego es igual en las tres. Con USA y JP el idioma automático del port es el inglés.
+
+
+## Botón de idioma
+
+`core/lang.c` pone el botón en la selección de archivo en las tres versiones y ofrece 11 idiomas a partir de una sola
+ROM original. `tools/mklang.py` (lo llama el Makefile) calcula con `tools/mkdelta.c` las diferencias entre las ROM y las
+mete en el ejecutable junto con los parches de `idiomas/`. Para que salgan todos hay que compilar con las tres ROM:
+`bash compilar.sh europea.gba usa.gba japonesa.gba`. La partida es una sola (`tmc.sav`).
+En PC: `LANGDIR=carpeta/ tmc rom cuadros prefijo`.

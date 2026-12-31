@@ -231,6 +231,14 @@ static void text_line(int bg, int y)
                 continue;
             }
             const u8 *bank = g_pal + (se >> 12) * 32;
+            if (last - first == 8) {                 /* [OPT] tile entero: sin contadores ni giro por punto */
+                u16 *d = out + x;
+#define PIX(k, n) do { const u32 ci = (row >> ((n) * 4)) & 15; d[k] = ci ? get16(bank + ci * 2) & 0x7FFF : NONE; } while (0)
+                if (flip) { PIX(0, 7); PIX(1, 6); PIX(2, 5); PIX(3, 4); PIX(4, 3); PIX(5, 2); PIX(6, 1); PIX(7, 0); }
+                else      { PIX(0, 0); PIX(1, 1); PIX(2, 2); PIX(3, 3); PIX(4, 4); PIX(5, 5); PIX(6, 6); PIX(7, 7); }
+#undef PIX
+                continue;
+            }
             for (int i = first; i < last; i++) {
                 u32 ci = (row >> ((i ^ flip) * 4)) & 15;
                 out[x + i] = ci ? get16(bank + ci * 2) & 0x7FFF : NONE;
@@ -277,7 +285,11 @@ static void sprites_line(int y)
     };
     u16 dispcnt = IO16(0);
     int map1d = dispcnt & 0x40;
-    for (int i = 0; i < WW; i++) { objc[i] = NONE; objp[i] = 4; objsemi[i] = 0; objwin[i] = 0; }
+    /* [OPT] borrado en bloque */
+    for (int i = 0; i < WW; i++) objc[i] = NONE;
+    memset(objp, 4, sizeof objp);
+    memset(objsemi, 0, sizeof objsemi);
+    memset(objwin, 0, sizeof objwin);
     if (!(dispcnt & 0x1000)) return;
     for (int n = 0; n < 128; n++) {
         u16 a0 = get16(g_oam + n * 8), a1 = get16(g_oam + n * 8 + 2), a2 = get16(g_oam + n * 8 + 4);
@@ -326,9 +338,12 @@ static void sprites_line(int y)
             for (int c = 0; c < 16; c++) pal1[c] = pal(256 + 16 + c);
             own = xbox_button_palette(g_vram + 0x10000 + tile * 32, pal1);
         }
-        for (int i = 0; i < bw; i++) {
-            const int gx = x0 + i, sx = gx - origin;
-            if (sx < 0 || sx >= WW) continue;
+        /* [OPT] solo las columnas que caen en pantalla */
+        const int left = x0 - origin;
+        const int from = left < 0 ? -left : 0, to = left + bw > WW ? WW - left : bw;
+        const u32 rowtile = map1d ? (u32)(w >> 3) * (col256 ? 2 : 1) : 32;
+        for (int i = from; i < to; i++) {
+            const int gx = x0 + i, sx = left + i;
             int col = mh > 1 ? i - (gx & 511) % mh : i;
             if (col < 0) col = 0;
             int tx, ty;
@@ -341,7 +356,6 @@ static void sprites_line(int y)
                 tx = (a1 & 0x1000) ? w - 1 - col : col;
                 ty = (a1 & 0x2000) ? h - 1 - row : row;
             }
-            u32 rowtile = map1d ? (u32)(w >> 3) * (col256 ? 2 : 1) : 32;
             u32 t = tile + (ty >> 3) * rowtile + (tx >> 3) * (col256 ? 2 : 1);
             u32 addr = 0x10000 + (t & 0x3FF) * 32, ci;
             if (col256) {
@@ -456,28 +470,39 @@ void ppu_render_line(int y)
     u16 top[WW], under[WW];
     u8 tl[WW], ul[WW];
     u16 backdrop = pal(0);
-    int any_obj = 0, any_semi = 0;
+    unsigned obj_prios = 0;
+    int any_semi = 0;
     for (int x = lo; x < hi; x++) {
-        top[x] = under[x] = backdrop;
-        tl[x] = ul[x] = 5;
-        any_obj |= objc[x] != NONE;
+        obj_prios |= (unsigned)(objc[x] != NONE) << objp[x];   /* [OPT] que prioridades hay */
         any_semi |= objsemi[x];
     }
+    /* [OPT] sin mezclas (lo normal) no hace falta recordar lo que queda debajo, y sin ventanas no hay
+     * mascara que mirar: cada caso tiene su propio bucle, sin comprobaciones de mas en cada punto */
+    const int plain = !effect && !any_semi, windows = dispcnt & 0xE000;
+    for (int x = lo; x < hi; x++) top[x] = backdrop;
+    if (!plain)
+        for (int x = lo; x < hi; x++) { under[x] = backdrop; tl[x] = ul[x] = 5; }
+#define SHOW(layer) ((winmask[x] >> (layer)) & 1)
 #define PAINT(color, layer, cond) \
-    for (int x = lo; x < hi; x++) { \
-        u16 c_ = (color)[x]; \
-        if (c_ != NONE && (winmask[x] & (1 << (layer))) && (cond)) { \
-            under[x] = top[x]; ul[x] = tl[x]; top[x] = c_; tl[x] = (layer); \
+    if (!plain) { \
+        for (int x = lo; x < hi; x++) { \
+            const u16 c_ = (color)[x]; \
+            if (c_ != NONE && SHOW(layer) && (cond)) { under[x] = top[x]; ul[x] = tl[x]; top[x] = c_; tl[x] = (layer); } \
         } \
+    } else if (windows) { \
+        for (int x = lo; x < hi; x++) { const u16 c_ = (color)[x]; if (c_ != NONE && SHOW(layer) && (cond)) top[x] = c_; } \
+    } else { \
+        for (int x = lo; x < hi; x++) { const u16 c_ = (color)[x]; if (c_ != NONE && (cond)) top[x] = c_; } \
     }
     int i = n - 1;
     for (int p = 3; p >= 0; p--) {
         for (; i >= 0 && orderp[i] == p; i--) PAINT(bgline[order[i]], order[i], 1)
-        if (any_obj) PAINT(objc, 4, objp[x] == p)
+        if (obj_prios & (1u << p)) PAINT(objc, 4, objp[x] == p)
     }
 #undef PAINT
+#undef SHOW
 
-    if (!effect && !any_semi) {
+    if (plain) {
         for (int x = lo; x < hi; x++) fb[x] = to_rgb(top[x]);
     } else {
         for (int x = lo; x < hi; x++) {
@@ -495,7 +520,11 @@ void ppu_render_line(int y)
     }
 output:
     /* [WIDE] fuera de la sala, y fuera de la vista normal, va en negro */
-    for (int i = 0; i < WW; i++) {
+    if (!room_mode && view_x == -CENTER && vis_off == CENTER && !(dispcnt & 0x80)) {
+        /* [OPT] pantalla normal: solo los margenes, sin mirar punto por punto */
+        memset(fb, 0, CENTER * 4);
+        memset(fb + CENTER + GBA_W, 0, CENTER * 4);
+    } else for (int i = 0; i < WW; i++) {
         const int gx = i + view_x, gy = y + view_y;
         int black = i < vis_off || i >= WW - vis_off;
         if (!black && room_mode && (gx < 0 || gx >= GBA_W || gy < 0 || gy >= GBA_SH))

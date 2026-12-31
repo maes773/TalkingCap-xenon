@@ -86,8 +86,16 @@ static inline const u8 *mem_ptr(u32 a)
     }
 }
 
+/* [HUD] controls.c: 1 = no dibujar ese elemento del marcador original (lo llama el codigo traducido) */
+int port_hide_ui(u32 type);
+u32 port_lang_cursor_y(void);   /* [IDIOMAS] */
+
 static inline u32 rd8(u32 a)
 {
+    /* DetermineRButtonInteraction lee entity->interactType (+0x39) con entity == NULL cuando no hay con que
+     * interactuar. En la consola original la BIOS no devuelve ceros ahi, y por eso aparece la voltereta. Se imita
+     * solo esa lectura. */
+    if (a == 0x39) return 0x20;
     const u8 *p = mem_ptr(a);
     if (p) return *p;
     if ((a >> 24) == 4 && (a & 0xFFFFFF) < 0x400) return (io_read16(a & 0x3FE) >> ((a & 1) * 8)) & 0xFF;

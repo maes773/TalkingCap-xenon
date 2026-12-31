@@ -23,8 +23,9 @@ build/main.o: main.c \
  /home/USER/xsdk/include/xsdk/kernel.h /home/USER/xsdk/include/xsdk/log.h \
  /home/USER/xsdk/include/xsdk/terminate.h \
  /home/USER/xsdk/include/xsdk/thread.h ../core/achieve.h ../core/gba.h \
- ../core/camera.h ../core/autosave.h ../core/gba.h ../core/story.h menu.h \
- menu_video.h
+ ../core/camera.h ../core/autosave.h ../core/gba.h ../core/mixer.h \
+ ../core/controls.h ../core/journal.h ../core/rumble.h ../core/story.h \
+ menu.h menu_video.h
 /home/USER/vulkan4xenon/third_party/vulkan-headers/include/vulkan/vulkan.h:
 /home/USER/vulkan4xenon/third_party/vulkan-headers/include/vulkan/vk_platform.h:
 /home/USER/vulkan4xenon/third_party/vulkan-headers/include/vulkan/vulkan_core.h:
@@ -56,6 +57,10 @@ shaders/quad.h:
 ../core/camera.h:
 ../core/autosave.h:
 ../core/gba.h:
+../core/mixer.h:
+../core/controls.h:
+../core/journal.h:
+../core/rumble.h:
 ../core/story.h:
 menu.h:
 menu_video.h:

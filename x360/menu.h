@@ -6,6 +6,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "journal.h"
+
 #define MENU_W 1280
 #define MENU_H 720
 
@@ -25,7 +27,11 @@ int  menu_scale_count(void);
 bool menu_pad(uint16_t *buttons, int16_t *lx, int16_t *ly, uint8_t *lt, uint8_t *rt, int *scale, int *filter);
 
 bool menu_is_open(void);
+bool menu_take_start(void);        /* una vez por lectura del mando: pulsar Start (menu del juego) */
 bool menu_wants_quit(void);
+int menu_hud_layout(void);         /* disposicion del HUD moderno (0..4) */
+bool menu_modern_controls(void);   /* esquema Moderno (X/Y/B + rueda) */
+bool menu_rumble(void);            /* [VIBRACION] activada en Controles */
 void menu_volume(int16_t *stereo, int samples);
 void menu_camera(int *rx, int *ry, int *range);     /* aplica los ajustes al stick derecho */
 void menu_story(int *skip, int *fast_text);
@@ -40,6 +46,11 @@ bool menu_profile_active(void);
 bool menu_profile_pad(int pad, uint16_t buttons, int *user, int *use_pad);
 bool menu_profile_wants_signin(void);   /* true una vez cuando se pulsa Y */
 void menu_set_profile(const char *name);  /* nombre mostrado en menus y panel de desarrollo */
+
+/* ---- diario de aventuras: LT lo abre y lo cierra ---- */
+void menu_journal_allowed(bool yes);          /* solo con una partida en juego */
+bool menu_journal_is_open(void);
+void menu_set_journal(const Journal *j);      /* al abrirlo */
 
 /* ---- logros ---- */
 void menu_toast(int achievement);   /* aviso de logro desbloqueado */
@@ -64,6 +75,7 @@ void menu_tick(void);
 /* Para cada capa: 0 = no visible, 1 = visible y sin cambios, 2 = visible y out cambio (hay que subirla). */
 int menu_layer_render(int layer, uint32_t *out, const uint32_t *game, int scale);
 int menu_wide(void);
+void menu_mix(int *music, int *sfx, int *voice);    /* volumen por tipo, 0..100 */
 void menu_autosave(int *mode, int *icon);     /* ajustes de autoguardado */
 /* Tamano de la textura y posicion en pantalla (en pixeles de 1280x720). */
 void menu_layer_geometry(int layer, int *w, int *h, int *x, int *y);
