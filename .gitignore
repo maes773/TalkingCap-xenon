@@ -51,3 +51,11 @@ Desktop.ini
 
 # Logs
 *.log
+
+tmc.gba
+*.gba
+
+gen/
+
+x360/build/
+
