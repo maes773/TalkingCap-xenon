@@ -1,0 +1,2 @@
+REC_SOURCES += rec_eu_000.c rec_eu_001.c rec_eu_002.c rec_eu_003.c rec_eu_004.c rec_eu_005.c rec_eu_006.c rec_eu_007.c rec_eu_008.c rec_eu_009.c rec_eu_010.c rec_eu_011.c rec_eu_012.c rec_eu_013.c rec_eu_014.c rec_eu_015.c rec_eu_016.c rec_eu_017.c rec_eu_018.c rec_eu_019.c rec_eu_020.c rec_eu_021.c rec_eu_022.c rec_eu_023.c rec_eu_024.c rec_eu_025.c rec_eu_026.c rec_eu_027.c rec_eu_028.c rec_eu_029.c rec_eu_030.c rec_eu_031.c rec_eu_hot.c dispatch_eu.c
+REGIONS += eu
